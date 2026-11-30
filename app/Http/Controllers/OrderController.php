@@ -25,6 +25,12 @@ class OrderController extends Controller implements HasMiddleware
 
     public function index(Request $request)
     {
+        $filters = $request->validate([
+            'status' => 'sometimes|in:preparing,ready_for_pickup,completed',
+            'active' => 'sometimes|boolean',
+            'limit' => 'sometimes|integer|min:1|max:100',
+        ]);
+
         $user = $request->user();
         $query = Order::with(['orderItems.productSize.product', 'orderItems.toppings.topping']);
         
@@ -32,11 +38,18 @@ class OrderController extends Controller implements HasMiddleware
             $query->where('user_id', $user->id);
         }
         
-        if ($request->has('status')) {
-            $query->where('order_status', $request->status);
+        if (isset($filters['status'])) {
+            $query->where('order_status', $filters['status']);
+        }
+
+        if (!empty($filters['active'])) {
+            $query->whereIn('order_status', ['preparing', 'ready_for_pickup']);
         }
         
         $query->latest();
+        if (isset($filters['limit'])) {
+            $query->limit((int) $filters['limit']);
+        }
         $orders = $query->get();
         
         return response()->json(['orders' => $orders]);
@@ -44,6 +57,11 @@ class OrderController extends Controller implements HasMiddleware
 
     public function store(Request $request)
     {
+        // Older clients send numeric table IDs; keep accepting them as strings.
+        if (is_int($request->input('table_number'))) {
+            $request->merge(['table_number' => (string) $request->input('table_number')]);
+        }
+
         $validated = $request->validate([
             'items' => 'required|array|min:1',
             'items.*.product_size_id' => 'required|exists:product_sizes,id',
@@ -53,7 +71,7 @@ class OrderController extends Controller implements HasMiddleware
             'items.*.toppings.*.topping_id' => 'required|exists:toppings,id',
             'customer_name' => 'required_if:user_role,guest|string|max:50',
             'session_id' => 'nullable|string',
-            'table_number' => 'required_if:user_role,guest|integer|min:1', // Add table number validation
+            'table_number' => 'required_if:user_role,guest|string|max:10',
         ]);
 
         $user = $request->user();
@@ -64,6 +82,10 @@ class OrderController extends Controller implements HasMiddleware
                 return response()->json([
                     'message' => 'Session ID and table number are required for guest orders'
                 ], 422);
+            }
+
+            if (!$this->isCurrentGuestSession($request, $validated['session_id'])) {
+                return response()->json(['message' => 'Invalid guest session.'], 403);
             }
             
             $existingOrder = Order::where('user_id', $user->id)
@@ -237,6 +259,10 @@ class OrderController extends Controller implements HasMiddleware
         if (!$user->isGuest()) {
             return response()->json(['message' => 'This endpoint is for guest users only'], 403);
         }
+
+        if (!$this->isCurrentGuestSession($request, $sessionId)) {
+            return response()->json(['message' => 'Invalid guest session.'], 403);
+        }
         
         $orders = Order::where('user_id', $user->id)
             ->where('session_id', $sessionId)
@@ -245,5 +271,13 @@ class OrderController extends Controller implements HasMiddleware
             ->get();
         
         return response()->json(['orders' => $orders]);
+    }
+
+    private function isCurrentGuestSession(Request $request, string $sessionId): bool
+    {
+        $token = $request->user()->currentAccessToken();
+
+        return $token instanceof \Laravel\Sanctum\PersonalAccessToken &&
+            $token->name === "session_{$sessionId}";
     }
 }

@@ -34,6 +34,7 @@ Route::get('/auth/google/callback', [AuthController::class, 'handleGoogleCallbac
 // Protected routes with guest session middleware
 Route::middleware(['auth:sanctum', 'guest.session'])->group(function () {
     Route::get('/user', [AuthController::class, 'user']);
+    Route::get('/guest/verify-session', [AuthController::class, 'verifyGuestSession']);
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/users', [AuthController::class, 'getAllUsers']);
     
@@ -105,7 +106,7 @@ Route::middleware(['auth:sanctum', 'guest.session'])->group(function () {
     Route::get('/orders/session/{sessionId}', [OrderController::class, 'getSessionOrders']);
 
     // Dashboard route
-    Route::get('/dashboard', [DashboardController::class, 'index']);
+    Route::get('/dashboard', [DashboardController::class, 'index'])->middleware('role:shop_owner');
 
     // Notification routes with optimized middleware
     Route::get('/notifications', [NotificationController::class, 'index']);

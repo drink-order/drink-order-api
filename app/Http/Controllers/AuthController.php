@@ -153,13 +153,7 @@ class AuthController extends Controller
             'email' => 'required|string|email|max:255|unique:users',
             'password' => 'required|string|min:8|confirmed',
             'phone' => 'nullable|string|max:20',
-            'role' => 'sometimes|in:admin,shop_owner,staff,user',
         ]);
-
-        // Default role to 'user' if not provided
-        if (!isset($fields['role'])) {
-            $fields['role'] = 'user';
-        }
 
         // Normalize phone number if provided
         $normalizedPhone = null;
@@ -180,7 +174,7 @@ class AuthController extends Controller
             'email' => $fields['email'],
             'password' => Hash::make($fields['password']),
             'phone' => $normalizedPhone,
-            'role' => $fields['role'],
+            'role' => 'user',
         ]);
 
         $token = $user->createToken('auth_token')->plainTextToken;
@@ -389,6 +383,36 @@ class AuthController extends Controller
     public function user(Request $request)
     {
         return response()->json($request->user());
+    }
+
+    /**
+     * Verify the guest session represented by the current access token.
+     */
+    public function verifyGuestSession(Request $request)
+    {
+        $user = $request->user();
+        $token = $user->currentAccessToken();
+
+        if (!$user->isGuest() || !$token instanceof \Laravel\Sanctum\PersonalAccessToken ||
+            !str_starts_with($token->name, 'session_')) {
+            return response()->json(['message' => 'Invalid guest session.'], 403);
+        }
+
+        $expirationAbility = collect($token->abilities)->first(
+            fn ($ability) => str_starts_with($ability, 'expires_at:')
+        );
+
+        if (!$expirationAbility) {
+            return response()->json(['message' => 'Invalid guest session.'], 403);
+        }
+
+        return response()->json([
+            'session_id' => substr($token->name, strlen('session_')),
+            'table_number' => $user->table_number,
+            'expires_at' => \Carbon\Carbon::createFromTimestamp(
+                (int) substr($expirationAbility, strlen('expires_at:'))
+            )->toISOString(),
+        ]);
     }
 
 /**
