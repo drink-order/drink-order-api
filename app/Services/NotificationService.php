@@ -83,13 +83,15 @@ class NotificationService
         $statusMessages = [
             'preparing' => 'is now being prepared by our team',
             'ready_for_pickup' => 'is ready for pickup! Please come to the counter',
-            'completed' => 'has been completed. Thank you for your order!'
+            'completed' => 'has been completed. Thank you for your order!',
+            'cancelled' => 'has been cancelled'
         ];
 
         $statusTitles = [
             'preparing' => 'Order Being Prepared',
             'ready_for_pickup' => '🎉 Order Ready for Pickup!',
-            'completed' => 'Order Completed'
+            'completed' => 'Order Completed',
+            'cancelled' => 'Order Cancelled'
         ];
 
         $message = $statusMessages[$newStatus] ?? "status has been updated to {$newStatus}";

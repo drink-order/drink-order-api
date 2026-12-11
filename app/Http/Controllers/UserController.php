@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Order;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
@@ -103,6 +105,13 @@ class UserController extends Controller
         }
         
         if ($request->has('password') && !empty($request->password)) {
+            $currentPassword = $request->input('current_password');
+            if (!is_string($currentPassword) || $currentPassword === '' || !Hash::check($currentPassword, $user->password)) {
+                throw ValidationException::withMessages([
+                    'current_password' => ['The current password is incorrect.'],
+                ]);
+            }
+
             $updateData['password'] = Hash::make($request->password);
         }
 
@@ -215,19 +224,28 @@ class UserController extends Controller
      */
     public function deleteUser(User $user)
     {
-        // Prevent deleting the last admin
-        if ($user->role === 'admin') {
-            $adminCount = User::where('role', 'admin')->count();
-            if ($adminCount <= 1) {
-                return response()->json([
-                    'message' => 'Cannot delete the last admin user.'
-                ], 422);
+        return DB::transaction(function () use ($user) {
+            $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            if (Order::where('user_id', $user->id)->exists()) {
+                return response()->json(['message' => "This user has orders and can't be deleted."], 422);
             }
-        }
 
-        $user->delete();
+            // Prevent deleting the last admin
+            if ($user->role === 'admin') {
+                $adminCount = User::where('role', 'admin')->count();
+                if ($adminCount <= 1) {
+                    return response()->json([
+                        'message' => 'Cannot delete the last admin user.'
+                    ], 422);
+                }
+            }
 
-        return response()->json(['message' => 'User deleted successfully']);
+            $user->tokens()->delete();
+            $user->delete();
+
+            return response()->json(['message' => 'User deleted successfully']);
+        });
     }
 
     // ==================== SHOP OWNER STAFF MANAGEMENT ====================
@@ -343,8 +361,17 @@ class UserController extends Controller
             return response()->json(['message' => 'Can only delete staff members'], 403);
         }
 
-        $user->delete();
+        return DB::transaction(function () use ($user) {
+            User::whereKey($user->id)->lockForUpdate()->firstOrFail();
 
-        return response()->json(['message' => 'Staff member deleted successfully']);
+            if (Order::where('user_id', $user->id)->exists()) {
+                return response()->json(['message' => "This user has orders and can't be deleted."], 422);
+            }
+
+            $user->tokens()->delete();
+            $user->delete();
+
+            return response()->json(['message' => 'Staff member deleted successfully']);
+        });
     }
 }

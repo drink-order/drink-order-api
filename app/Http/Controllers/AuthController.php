@@ -214,10 +214,11 @@ class AuthController extends Controller
             'name' => 'required|string|max:255',
         ]);
     
+        $phone = $this->normalizePhoneNumber($request->phone);
         $otp = str_pad(random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     
         PhoneOtp::updateOrCreate(
-            ['phone' => $request->phone],
+            ['phone' => $phone],
             [
                 'otp' => $otp,
                 'expires_at' => now()->addMinutes(10),
@@ -225,7 +226,7 @@ class AuthController extends Controller
             ]
         );
     
-        $smsSent = $this->twilioService->sendOTP($request->phone, $otp);
+        $smsSent = $this->twilioService->sendOTP($phone, $otp);
     
         if (!$smsSent) {
             return response()->json([
@@ -234,8 +235,7 @@ class AuthController extends Controller
         }
     
         return response()->json([
-            'message' => 'OTP sent successfully to your phone',
-            'otp' => $otp // For testing only
+            'message' => 'OTP sent successfully to your phone'
         ]);
     }
 
@@ -250,7 +250,8 @@ class AuthController extends Controller
             'password' => 'nullable|string|min:8', // Add password validation
         ]);
 
-        $phoneOtp = PhoneOtp::where('phone', $request->phone)
+        $phone = $this->normalizePhoneNumber($request->phone);
+        $phoneOtp = PhoneOtp::where('phone', $phone)
             ->where('otp', $request->otp)
             ->first();
 
@@ -260,7 +261,7 @@ class AuthController extends Controller
             ]);
         }
 
-        $user = User::where('phone', $request->phone)->first();
+        $user = User::where('phone', $phone)->first();
 
         if (!$user) {
             if (!$phoneOtp->name) {
@@ -279,11 +280,11 @@ class AuthController extends Controller
             }
 
             $uniqueId = uniqid();
-            $email = 'phone_user_' . preg_replace('/[^0-9]/', '', $request->phone) . '_' . $uniqueId . '@example.com';
+            $email = 'phone_user_' . preg_replace('/[^0-9]/', '', $phone) . '_' . $uniqueId . '@example.com';
 
             $user = User::create([
                 'name' => $phoneOtp->name,
-                'phone' => $request->phone,
+                'phone' => $phone,
                 'phone_verified_at' => now(),
                 'role' => 'user',
                 'email' => $email,
@@ -418,7 +419,7 @@ class AuthController extends Controller
 /**
      * Handle invitation authentication
      */
-    public function handleInvitation(string $token, Request $request = null)
+    public function handleInvitation(string $token, ?Request $request = null)
     {
         if (!$request) {
             $request = request();

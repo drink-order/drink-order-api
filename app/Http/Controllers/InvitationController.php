@@ -38,6 +38,7 @@ class InvitationController extends Controller
     {
         $request->validate([
             'table_number' => 'required|string|max:10',
+            'expires_in_hours' => 'nullable|integer|min:1|max:8760',
         ]);
 
         try {
@@ -61,7 +62,7 @@ class InvitationController extends Controller
                 'table_number' => $request->table_number,
                 'user_id' => $request->user()->id, // The admin who created it
                 // 'role' => 'guest',
-                'expires_at' => now()->addHours(2),
+                'expires_at' => now()->addHours((int) ($request->input('expires_in_hours') ?? 2)),
             ]);
 
             // Generate frontend URL with table number

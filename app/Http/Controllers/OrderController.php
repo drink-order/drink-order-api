@@ -7,6 +7,7 @@ use App\Models\OrderItem;
 use App\Models\OrderTopping;
 use App\Models\ProductSize;
 use App\Models\Topping;
+use App\Models\User;
 use App\Events\OrderStatusChanged;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -26,7 +27,7 @@ class OrderController extends Controller implements HasMiddleware
     public function index(Request $request)
     {
         $filters = $request->validate([
-            'status' => 'sometimes|in:preparing,ready_for_pickup,completed',
+            'status' => 'sometimes|in:preparing,ready_for_pickup,completed,cancelled',
             'active' => 'sometimes|boolean',
             'limit' => 'sometimes|integer|min:1|max:100',
         ]);
@@ -36,6 +37,15 @@ class OrderController extends Controller implements HasMiddleware
         
         if (!$user->isStaff() && !$user->isAdmin() && !$user->isShopOwner()) {
             $query->where('user_id', $user->id);
+        }
+
+        if ($user->isGuest()) {
+            $token = $user->currentAccessToken();
+            if (!$token instanceof \Laravel\Sanctum\PersonalAccessToken ||
+                !str_starts_with($token->name, 'session_')) {
+                return response()->json(['message' => 'Invalid guest session.'], 403);
+            }
+            $query->where('session_id', substr($token->name, strlen('session_')));
         }
         
         if (isset($filters['status'])) {
@@ -160,6 +170,23 @@ class OrderController extends Controller implements HasMiddleware
         DB::beginTransaction();
         
         try {
+            if ($user->isGuest()) {
+                User::whereKey($user->id)->lockForUpdate()->first();
+
+                $existingOrder = Order::where('user_id', $user->id)
+                    ->where('session_id', $validated['session_id'])
+                    ->whereIn('order_status', ['preparing', 'ready_for_pickup'])
+                    ->first();
+
+                if ($existingOrder) {
+                    DB::rollBack();
+                    return response()->json([
+                        'message' => 'You already have an active order in this session',
+                        'existing_order' => $existingOrder->load(['orderItems.productSize.product'])
+                    ], 409);
+                }
+            }
+
             $order = Order::create([
                 'user_id' => $user->id,
                 'session_id' => $validated['session_id'] ?? null,
@@ -211,7 +238,7 @@ class OrderController extends Controller implements HasMiddleware
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Order creation failed', ['error' => $e->getMessage()]);
-            return response()->json(['message' => 'Failed to create order: ' . $e->getMessage()], 500);
+            return response()->json(['message' => 'Failed to create order'], 500);
         }
     }
 
@@ -221,6 +248,10 @@ class OrderController extends Controller implements HasMiddleware
         
         if (!$user->isStaff() && !$user->isAdmin() && !$user->isShopOwner() && $order->user_id !== $user->id) {
             return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
+        if ($user->isGuest() && !$this->isCurrentGuestSession($request, $order->session_id ?? '')) {
+            return response()->json(['message' => 'Invalid guest session.'], 403);
         }
         
         $order->load(['orderItems.productSize.product', 'orderItems.toppings.topping', 'user']);
@@ -237,19 +268,55 @@ class OrderController extends Controller implements HasMiddleware
         }
         
         $validated = $request->validate([
-            'order_status' => 'required|in:preparing,ready_for_pickup,completed',
+            'order_status' => 'required|in:preparing,ready_for_pickup,completed,cancelled',
         ]);
-        
-        $oldStatus = $order->order_status;
         $newStatus = $validated['order_status'];
-        
-        $order->update(['order_status' => $newStatus]);
-        
-        if ($oldStatus !== $newStatus) {
-            event(new OrderStatusChanged($order, $user, $oldStatus, $newStatus));
+
+        return DB::transaction(function () use ($order, $user, $newStatus) {
+            $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $oldStatus = $order->order_status;
+
+            if (in_array($oldStatus, ['completed', 'cancelled'], true)) {
+                return response()->json(['message' => 'This order can no longer be changed.'], 422);
+            }
+
+            $order->update(['order_status' => $newStatus]);
+
+            if ($oldStatus !== $newStatus) {
+                event(new OrderStatusChanged($order, $user, $oldStatus, $newStatus));
+            }
+
+            return response()->json(['order' => $order]);
+        });
+    }
+
+    public function cancel(Request $request, Order $order)
+    {
+        $user = $request->user();
+
+        if ($order->user_id !== $user->id) {
+            return response()->json(['message' => 'Unauthorized'], 403);
         }
-        
-        return response()->json(['order' => $order]);
+
+        if ($user->isGuest() && !$this->isCurrentGuestSession($request, $order->session_id ?? '')) {
+            return response()->json(['message' => 'Invalid guest session.'], 403);
+        }
+
+        return DB::transaction(function () use ($order, $user) {
+            $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $oldStatus = $order->order_status;
+
+            if ($oldStatus !== 'preparing') {
+                return response()->json(['message' => 'This order can no longer be cancelled.'], 422);
+            }
+
+            $order->update(['order_status' => 'cancelled']);
+            event(new OrderStatusChanged($order, $user, $oldStatus, 'cancelled'));
+
+            $order->load(['orderItems.productSize.product', 'orderItems.toppings.topping', 'user']);
+
+            return response()->json(['order' => $order]);
+        });
     }
 
     public function getSessionOrders(Request $request, $sessionId)

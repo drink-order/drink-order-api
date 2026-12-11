@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Notification;
+use App\Models\User;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -10,6 +12,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class NotificationController extends Controller implements HasMiddleware
 {
@@ -29,7 +32,7 @@ class NotificationController extends Controller implements HasMiddleware
         $user = $request->user();
         
         // Use efficient query builder instead of Eloquent relationships
-        $query = DB::table('notifications')->where('user_id', $user->id);
+        $query = $this->notificationsFor($user);
         
         // Filter by read status
         if ($request->has('read')) {
@@ -48,12 +51,11 @@ class NotificationController extends Controller implements HasMiddleware
             ]);
         
         // Get counts efficiently with single query
-        $counts = DB::table('notifications')
+        $counts = $this->notificationsFor($user)
             ->selectRaw('
                 COUNT(*) as total_count,
                 COUNT(CASE WHEN read = false THEN 1 END) as unread_count
             ')
-            ->where('user_id', $user->id)
             ->first();
         
         return response()->json([
@@ -74,12 +76,8 @@ class NotificationController extends Controller implements HasMiddleware
             $cacheKey = "notification_count_user_{$user->id}";
             
             // Cache for 15 seconds to reduce DB load while keeping freshness
-            $unreadCount = Cache::remember($cacheKey, 15, function () use ($user) {
-                return DB::table('notifications')
-                    ->where('user_id', $user->id)
-                    ->where('read', false)
-                    ->count();
-            });
+            $countUnread = fn () => $this->notificationsFor($user)->where('read', false)->count();
+            $unreadCount = $user->isGuest() ? $countUnread() : Cache::remember($cacheKey, 15, $countUnread);
             
             return response()->json([
                 'unread_count' => $unreadCount,
@@ -117,12 +115,11 @@ class NotificationController extends Controller implements HasMiddleware
             $limit = min($request->input('limit', 20), 50); // Cap limit
             
             // Build efficient query
-            $query = DB::table('notifications')
+            $query = $this->notificationsFor($user)
                 ->select([
                     'id', 'title', 'message', 'type', 'read', 
                     'order_id', 'created_at', 'updated_at'
                 ])
-                ->where('user_id', $user->id)
                 ->orderBy('created_at', 'desc')
                 ->limit($limit);
             
@@ -138,13 +135,14 @@ class NotificationController extends Controller implements HasMiddleware
             $notifications = $query->get();
             
             // Get unread count with separate optimized query
-            $unreadCount = DB::table('notifications')
-                ->where('user_id', $user->id)
+            $unreadCount = $this->notificationsFor($user)
                 ->where('read', false)
                 ->count();
             
             // Clear cache when fetching latest (data might have changed)
-            Cache::forget("notification_count_user_{$user->id}");
+            if (!$user->isGuest()) {
+                Cache::forget("notification_count_user_{$user->id}");
+            }
             
             return response()->json([
                 'notifications' => $notifications,
@@ -175,23 +173,24 @@ class NotificationController extends Controller implements HasMiddleware
     public function markAsRead(Request $request, Notification $notification): JsonResponse
     {
         try {
+            $user = $request->user();
+            $query = $this->notificationsFor($user)->where('id', $notification->id);
+
             // Check if notification belongs to the user
-            if ($notification->user_id !== $request->user()->id) {
+            if ($notification->user_id !== $user->id || ($user->isGuest() && !$query->exists())) {
                 return response()->json(['message' => 'Unauthorized'], 403);
             }
             
             // Use query builder for efficiency
-            DB::table('notifications')
-                ->where('id', $notification->id)
-                ->where('user_id', $request->user()->id)
-                ->update(['read' => true, 'updated_at' => now()]);
+            $query->update(['read' => true, 'updated_at' => now()]);
             
             // Clear cache after update
-            Cache::forget("notification_count_user_{$request->user()->id}");
+            if (!$user->isGuest()) {
+                Cache::forget("notification_count_user_{$user->id}");
+            }
             
             // Get updated unread count
-            $unreadCount = DB::table('notifications')
-                ->where('user_id', $request->user()->id)
+            $unreadCount = $this->notificationsFor($user)
                 ->where('read', false)
                 ->count();
             
@@ -223,13 +222,14 @@ class NotificationController extends Controller implements HasMiddleware
             $user = $request->user();
             
             // Use efficient bulk update
-            $updated = DB::table('notifications')
-                ->where('user_id', $user->id)
+            $updated = $this->notificationsFor($user)
                 ->where('read', false)
                 ->update(['read' => true, 'updated_at' => now()]);
             
             // Clear cache
-            Cache::forget("notification_count_user_{$user->id}");
+            if (!$user->isGuest()) {
+                Cache::forget("notification_count_user_{$user->id}");
+            }
             
             return response()->json([
                 'message' => 'All notifications marked as read',
@@ -248,6 +248,25 @@ class NotificationController extends Controller implements HasMiddleware
                 'error' => 'Failed to mark all as read'
             ], 500);
         }
+    }
+
+    private function notificationsFor(User $user): Builder
+    {
+        $query = DB::table('notifications')->where('user_id', $user->id);
+
+        if (!$user->isGuest()) {
+            return $query;
+        }
+
+        $token = $user->currentAccessToken();
+        if (!$token instanceof PersonalAccessToken || !str_starts_with($token->name, 'session_')) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->whereIn('order_id', DB::table('orders')
+            ->select('id')
+            ->where('user_id', $user->id)
+            ->where('session_id', substr($token->name, strlen('session_'))));
     }
 
     /**

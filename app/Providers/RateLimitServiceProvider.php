@@ -6,6 +6,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class RateLimitServiceProvider extends ServiceProvider
 {
@@ -35,6 +36,13 @@ class RateLimitServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
+        RateLimiter::for('login-api', function (Request $request) {
+            $identifier = $request->input('email') ?? $request->input('phone') ?? $request->input('identifier');
+            $identifier = is_string($identifier) ? strtolower($identifier) : '';
+
+            return Limit::perMinute(5)->by($identifier . '|' . $request->ip());
+        });
+
         // OTP rate limiting with both per-minute and daily limits
         RateLimiter::for('otp', function (Request $request) {
             return [
@@ -45,9 +53,14 @@ class RateLimitServiceProvider extends ServiceProvider
 
         // NEW: Notification polling rate limiting (for 30-second polling)
         RateLimiter::for('notification_polling', function (Request $request) {
+            $user = $request->user();
+            $token = $user?->currentAccessToken();
+            $key = $user?->isGuest() && $token instanceof PersonalAccessToken
+                ? 'guest:' . $token->id
+                : ($user?->id ?: $request->ip());
+
             return [
-                // Allow 2 requests per minute per user (every 30 seconds)
-                Limit::perMinute(2)->by($request->user()?->id ?: $request->ip())
+                Limit::perMinute(6)->by($key)
                     ->response(function () {
                         return response()->json([
                             'unread_count' => 0,
@@ -57,7 +70,7 @@ class RateLimitServiceProvider extends ServiceProvider
                     }),
                 
                 // Global limit per IP (prevents abuse from multiple users on same IP)
-                Limit::perMinute(10)->by($request->ip()),
+                Limit::perMinute(120)->by('ip:' . $request->ip()),
             ];
         });
 
