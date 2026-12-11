@@ -13,9 +13,18 @@ use Illuminate\Support\Facades\Route;
 use App\Actions\Fortify\UpdateUserProfileInformation;
 use Illuminate\Http\Request;
 
+Route::patterns([
+    'category' => '[0-9]+',
+    'product' => '[0-9]+',
+    'topping' => '[0-9]+',
+    'order' => '[0-9]+',
+    'notification' => '[0-9]+',
+    'user' => '[0-9]+',
+]);
+
 // Public routes
 Route::post('/register', [AuthController::class, 'register']);
-Route::post('/login', [AuthController::class, 'login']);
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login-api');
 
 // OTP routes with throttling
 Route::middleware('throttle:otp')->group(function () {
@@ -101,6 +110,7 @@ Route::middleware(['auth:sanctum', 'guest.session'])->group(function () {
     // Order routes
     Route::apiResource('orders', OrderController::class)->except(['update', 'destroy']);
     Route::patch('/orders/{order}/status', [OrderController::class, 'updateStatus']);
+    Route::post('/orders/{order}/cancel', [OrderController::class, 'cancel']);
 
     // Session-specific order route for guests
     Route::get('/orders/session/{sessionId}', [OrderController::class, 'getSessionOrders']);
@@ -119,5 +129,5 @@ Route::middleware(['auth:sanctum', 'guest.session'])->group(function () {
         Route::get('/notifications/latest', [NotificationController::class, 'getLatest']);
     });
 
-    Route::post('/notifications/test', [NotificationController::class, 'sendTest']);
+    Route::post('/notifications/test', [NotificationController::class, 'sendTest'])->middleware('role:admin');
 });

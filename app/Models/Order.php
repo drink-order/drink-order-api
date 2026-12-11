@@ -53,7 +53,7 @@ class Order extends Model
     public static function generateOrderNumber()
     {
         do {
-            $number = 'ORD' . str_pad(random_int(1, 9999), 4, '0', STR_PAD_LEFT);
+            $number = 'ORD' . str_pad(random_int(1, 999999), 6, '0', STR_PAD_LEFT);
         } while (static::where('order_number', $number)->exists());
         
         return $number;

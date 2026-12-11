@@ -42,6 +42,7 @@ class SendOrderStatusNotification
             'preparing' => 'is now being prepared',
             'ready_for_pickup' => 'is ready for pickup and payment',
             'completed' => 'has been completed',
+            'cancelled' => 'has been cancelled',
             default => "has been updated to {$event->newStatus}"
         };
 
@@ -55,7 +56,7 @@ class SendOrderStatusNotification
 
         if (!$existingNotification) {
             Notification::create([
-                'title' => 'Order Status Updated',
+                'title' => $event->newStatus === 'cancelled' ? 'Order Cancelled' : 'Order Status Updated',
                 'message' => $messageText,
                 'type' => 'order',
                 'user_id' => $event->order->user_id,

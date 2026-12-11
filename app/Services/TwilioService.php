@@ -21,19 +21,9 @@ class TwilioService
                           
         if ($this->isEnabled) {
             try {
-                // Set up curl options to ignore SSL verification (DEVELOPMENT ONLY)
-                $httpClient = new \Twilio\Http\CurlClient([
-                    CURLOPT_SSL_VERIFYHOST => 0,
-                    CURLOPT_SSL_VERIFYPEER => 0
-                ]);
-                
-                // Initialize Twilio client with credentials and custom HTTP client
                 $this->client = new Client(
                     env('TWILIO_SID'),
-                    env('TWILIO_AUTH_TOKEN'),
-                    null,
-                    null,
-                    $httpClient
+                    env('TWILIO_AUTH_TOKEN')
                 );
                 $this->twilioNumber = env('TWILIO_PHONE_NUMBER');
             } catch (Exception $e) {

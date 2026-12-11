@@ -7,6 +7,7 @@ use App\Services\SupabaseStorageService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class ProductController extends Controller implements HasMiddleware
@@ -55,7 +56,7 @@ class ProductController extends Controller implements HasMiddleware
     {
         // Handle boolean conversion for is_available
         if ($request->has('is_available')) {
-            $request->merge(['is_available' => $request->input('is_available') === '1']);
+            $request->merge(['is_available' => $request->boolean('is_available')]);
         }
 
         $validatedData = $request->validate([
@@ -149,7 +150,7 @@ class ProductController extends Controller implements HasMiddleware
     {
         // Handle boolean conversion for is_available
         if ($request->has('is_available')) {
-            $request->merge(['is_available' => $request->input('is_available') === '1']);
+            $request->merge(['is_available' => $request->boolean('is_available')]);
         }
 
         $validatedData = $request->validate([
@@ -170,6 +171,15 @@ class ProductController extends Controller implements HasMiddleware
 
         Log::info('Update request data:', $request->all());
         Log::info('Update validated data:', $validatedData);
+
+        if (array_key_exists('sizes', $validatedData)) {
+            $retainedSizeIds = array_filter(array_column($validatedData['sizes'] ?? [], 'id'));
+            $removedSizes = $product->sizes()->whereNotIn('id', $retainedSizeIds)->select('id')->toBase();
+
+            if (DB::table('order_items')->whereIn('product_size_id', $removedSizes)->exists()) {
+                return response()->json(['message' => "Sizes that already have orders can't be removed."], 422);
+            }
+        }
 
         // Handle image upload to Supabase
         if ($request->hasFile('image')) {
@@ -317,6 +327,13 @@ class ProductController extends Controller implements HasMiddleware
     public function destroy(Product $product)
     {
         Log::info('Deleting product:', ['id' => $product->id, 'name' => $product->name]);
+
+        $sizes = $product->sizes()->select('id')->toBase();
+        if (DB::table('order_items')->whereIn('product_size_id', $sizes)->exists()) {
+            return response()->json([
+                'message' => "This product has orders and can't be deleted. Mark it unavailable instead.",
+            ], 422);
+        }
 
         // Delete associated image from Supabase if exists
         if ($product->image_url) {
