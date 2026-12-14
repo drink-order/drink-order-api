@@ -598,6 +598,37 @@ class AccessAndPollingTest extends TestCase
         }
     }
 
+    public function test_the_last_admin_cannot_lose_the_admin_role(): void
+    {
+        $admin = $this->createAccount('admin');
+        Sanctum::actingAs($admin);
+
+        $this->putJson('/api/admin/users/'.$admin->id, ['role' => 'staff'])
+            ->assertUnprocessable()
+            ->assertExactJson(['message' => 'Cannot remove the admin role from the last admin user.']);
+        $this->assertDatabaseHas('users', ['id' => $admin->id, 'role' => 'admin']);
+
+        $this->putJson('/api/admin/users/'.$admin->id, ['name' => 'Renamed Admin', 'role' => 'admin'])
+            ->assertOk()
+            ->assertJsonPath('user.name', 'Renamed Admin')
+            ->assertJsonPath('user.role', 'admin');
+    }
+
+    public function test_an_admin_can_be_demoted_while_another_admin_remains(): void
+    {
+        $admin = $this->createAccount('admin');
+        $other = $this->createAccount('admin');
+        Sanctum::actingAs($admin);
+
+        $this->putJson('/api/admin/users/'.$other->id, ['role' => 'staff'])
+            ->assertOk()
+            ->assertJsonPath('user.role', 'staff');
+        $this->assertDatabaseHas('users', ['id' => $other->id, 'role' => 'staff']);
+
+        $this->putJson('/api/admin/users/'.$admin->id, ['role' => 'staff'])->assertUnprocessable();
+        $this->assertDatabaseHas('users', ['id' => $admin->id, 'role' => 'admin']);
+    }
+
     public function test_google_oauth_uses_default_tls_verification(): void
     {
         $this->assertArrayNotHasKey('guzzle', config('services.google'));
