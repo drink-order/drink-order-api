@@ -20,7 +20,7 @@ class NotificationController extends Controller implements HasMiddleware
     {
         return [
             new Middleware('auth:sanctum'),
-            new Middleware('throttle:notification_polling')->only(['getUnreadCount', 'getLatest']),
+            (new Middleware('throttle:notification_polling'))->only(['getUnreadCount', 'getLatest']),
         ];
     }
 

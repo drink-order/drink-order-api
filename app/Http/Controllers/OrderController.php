@@ -73,9 +73,9 @@ class OrderController extends Controller implements HasMiddleware
         }
 
         $validated = $request->validate([
-            'items' => 'required|array|min:1',
+            'items' => 'required|array|min:1|max:50',
             'items.*.product_size_id' => 'required|exists:product_sizes,id',
-            'items.*.quantity' => 'required|integer|min:1',
+            'items.*.quantity' => 'required|integer|min:1|max:100',
             'items.*.sugar_level' => 'required|in:0%,25%,50%,75%,100%', // Add sugar level validation
             'items.*.toppings' => 'nullable|array',
             'items.*.toppings.*.topping_id' => 'required|exists:toppings,id',
@@ -83,6 +83,18 @@ class OrderController extends Controller implements HasMiddleware
             'session_id' => 'nullable|string',
             'table_number' => 'required_if:user_role,guest|string|max:10',
         ]);
+
+        // A topping listed twice in one item would be charged twice.
+        foreach ($validated['items'] as $index => $item) {
+            $toppingIds = array_map('intval', array_column($item['toppings'] ?? [], 'topping_id'));
+            if (count($toppingIds) !== count(array_unique($toppingIds))) {
+                $message = 'Each topping can only be added once per item.';
+                return response()->json([
+                    'message' => $message,
+                    'errors' => ["items.{$index}.toppings" => [$message]],
+                ], 422);
+            }
+        }
 
         $user = $request->user();
         
