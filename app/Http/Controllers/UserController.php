@@ -214,9 +214,23 @@ class UserController extends Controller
             $updateData['password'] = Hash::make($request->password);
         }
 
-        $user->update($updateData);
+        return DB::transaction(function () use ($user, $updateData) {
+            $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
 
-        return response()->json(['user' => $user->fresh()]);
+            // Prevent removing the admin role from the last admin
+            if ($user->role === 'admin' && isset($updateData['role']) && $updateData['role'] !== 'admin') {
+                $adminCount = User::where('role', 'admin')->lockForUpdate()->count();
+                if ($adminCount <= 1) {
+                    return response()->json([
+                        'message' => 'Cannot remove the admin role from the last admin user.'
+                    ], 422);
+                }
+            }
+
+            $user->update($updateData);
+
+            return response()->json(['user' => $user->fresh()]);
+        });
     }
 
     /**
