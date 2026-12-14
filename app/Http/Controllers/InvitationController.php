@@ -82,7 +82,7 @@ class InvitationController extends Controller
         } catch (\Exception $e) {
             Log::error('Failed to create invitation: ' . $e->getMessage());
             return response()->json([
-                'message' => 'Failed to create invitation: ' . $e->getMessage()
+                'message' => 'Failed to create invitation. Please try again.'
             ], 500);
         }
     }
@@ -139,7 +139,7 @@ class InvitationController extends Controller
         } catch (\Exception $e) {
             Log::error('Failed to create user invitation: ' . $e->getMessage());
             return response()->json([
-                'message' => 'Failed to create user invitation: ' . $e->getMessage()
+                'message' => 'Failed to create user invitation. Please try again.'
             ], 500);
         }
     }

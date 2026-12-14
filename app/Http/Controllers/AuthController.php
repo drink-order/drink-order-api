@@ -361,7 +361,7 @@ class AuthController extends Controller
             
         } catch (\Exception $e) {
             Log::error('Google OAuth Error: ' . $e->getMessage());
-            return redirect()->away(env('SPA_URL', 'http://localhost:3000') . '/auth/callback?error=' . $e->getMessage());
+            return redirect()->away(env('SPA_URL', 'http://localhost:3000') . '/auth/callback?error=google_login_failed');
         }
     }
 
