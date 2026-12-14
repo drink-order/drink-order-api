@@ -7,10 +7,12 @@ use App\Models\User;
 use App\Models\UserInvitation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use BaconQrCode\Renderer\ImageRenderer;
 use BaconQrCode\Renderer\Image\SvgImageBackEnd;
 use BaconQrCode\Renderer\RendererStyle\RendererStyle;
@@ -95,34 +97,48 @@ class InvitationController extends Controller
         $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
-            'phone' => 'nullable|string|max:20|unique:users',
+            'phone' => 'nullable|string|max:20',
             'role' => 'required|in:admin,shop_owner,staff,user',
-            'expires_at' => 'nullable|date',
+            'expires_at' => 'nullable|date|after:now',
             'table_number' => 'nullable|string|max:10', // Optional for staff invitations
         ]);
+
+        // Store the phone as +855... and check uniqueness on that value, like UserController does
+        $normalizedPhone = null;
+        if (!empty($request->phone)) {
+            $normalizedPhone = $this->normalizePhoneNumber($request->phone);
+            if (User::where('phone', $normalizedPhone)->exists()) {
+                throw ValidationException::withMessages([
+                    'phone' => ['The phone number has already been taken.'],
+                ]);
+            }
+        }
 
         try {
             // Create a random password
             $password = Str::random(12);
 
-            // Create the user
-            $user = User::create([
-                'name' => $request->name,
-                'email' => $request->email,
-                'phone' => $request->phone,
-                'password' => Hash::make($password),
-                'role' => $request->role,
-            ]);
+            // Create the user and the invitation together, so a failure leaves neither behind
+            [$user, $invitation, $token] = DB::transaction(function () use ($request, $normalizedPhone, $password) {
+                $user = User::create([
+                    'name' => $request->name,
+                    'email' => $request->email,
+                    'phone' => $normalizedPhone,
+                    'password' => Hash::make($password),
+                    'role' => $request->role,
+                ]);
 
-            // Create invitation
-            $token = $this->generateUniqueToken();
-            $invitation = $user->invitations()->create([
-                'token' => $token,
-                'role' => $request->role,
-                'table_number' => $request->table_number,
-                'user_id' => $request->user()->id, // The admin who created it
-                'expires_at' => $request->expires_at ?? now()->addDays(7), // Default 7 days for user invitations
-            ]);
+                $token = $this->generateUniqueToken();
+                $invitation = $user->invitations()->create([
+                    'token' => $token,
+                    'role' => $request->role,
+                    'table_number' => $request->table_number,
+                    'user_id' => $request->user()->id, // The admin who created it
+                    'expires_at' => $request->expires_at ?? now()->addDays(7), // Default 7 days for user invitations
+                ]);
+
+                return [$user, $invitation, $token];
+            });
 
             // Generate invitation URL
             $frontendUrl = config('app.frontend_url', 'http://localhost:3000');
@@ -320,6 +336,39 @@ class InvitationController extends Controller
                 'message' => 'Failed to cleanup expired invitations'
             ], 500);
         }
+    }
+
+    /**
+     * Normalize a Cambodian phone number to +855 format (same rules as UserController)
+     */
+    private function normalizePhoneNumber($phone)
+    {
+        if (empty($phone)) {
+            return $phone;
+        }
+
+        // Remove any spaces, dashes, parentheses, or other non-digit characters except +
+        $cleaned = preg_replace('/[^\d+]/', '', $phone);
+
+        if (str_starts_with($cleaned, '+855')) {
+            return $cleaned;
+        }
+
+        if (str_starts_with($cleaned, '855')) {
+            return '+' . $cleaned;
+        }
+
+        // Cambodian local format: leading 0 becomes +855
+        if (str_starts_with($cleaned, '0')) {
+            return '+855' . substr($cleaned, 1);
+        }
+
+        // Bare 8-9 digit number without country code
+        if (strlen($cleaned) >= 8 && strlen($cleaned) <= 9 && !str_contains($cleaned, '+')) {
+            return '+855' . $cleaned;
+        }
+
+        return $cleaned;
     }
 
     /**
