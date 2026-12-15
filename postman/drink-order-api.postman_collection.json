@@ -471,6 +471,46 @@
                 "exec": [
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "const j = pm.response.json();",
+                  "pm.test('generic message, no token', () => { pm.expect(j.message).to.eql('Thanks for signing up. Please sign in to continue.'); pm.expect(j).to.not.have.property('token'); });"
+                ]
+              }
+            }
+          ],
+          "description": "Public sign-up. The `role` field is ignored on purpose: new accounts are always `user`. The answer is the same whether or not the email is already used, and holds no token: the next request signs in."
+        },
+        {
+          "name": "Log in new customer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{new_customer_email}}\",\n  \"password\": \"Password123!\",\n  \"device_name\": \"postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Sign-up returns no token, so the new customer signs in here."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
                   "pm.test('requested admin role is ignored', () => pm.expect(j.user.role).to.eql('user'));",
                   "pm.collectionVariables.set('new_customer_token', String(j.token));",
                   "pm.collectionVariables.set('new_customer_id', String(j.user.id));"
@@ -480,7 +520,7 @@
           ]
         },
         {
-          "name": "Register - duplicate email",
+          "name": "Register - duplicate email gets the same answer",
           "request": {
             "method": "POST",
             "header": [
@@ -501,7 +541,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Signing up with an email that already has an account answers exactly like a new sign-up, so sign-up can't be used to find accounts. No second account is created."
           },
           "event": [
             {
@@ -509,9 +550,9 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status is 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "const j = pm.response.json();",
-                  "pm.test('email error', () => pm.expect(j.errors).to.have.property('email'));"
+                  "pm.test('same message as a new sign-up', () => pm.expect(j).to.eql({ message: 'Thanks for signing up. Please sign in to continue.' }));"
                 ]
               }
             }

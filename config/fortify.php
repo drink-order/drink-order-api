@@ -144,7 +144,9 @@ return [
     */
 
     'features' => [
-        Features::registration(),
+        // Off: the API's own POST /api/register is the only sign-up route.
+        // Fortify's POST /register said whether an email was already taken.
+        // Features::registration(),
         Features::resetPasswords(),
         // Features::emailVerification(),
         Features::updateProfileInformation(),

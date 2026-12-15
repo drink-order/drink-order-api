@@ -6,6 +6,7 @@ use App\Models\PhoneOtp;
 use App\Models\User;
 use App\Models\UserInvitation;
 use App\Services\TwilioService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
@@ -16,6 +17,9 @@ use Illuminate\Support\Facades\Log;
 
 class AuthController extends Controller
 {
+    /** The one answer /register gives to every valid sign-up. */
+    public const REGISTERED_MESSAGE = 'Thanks for signing up. Please sign in to continue.';
+
     protected $twilioService;
 
     public function __construct(TwilioService $twilioService)
@@ -141,44 +145,47 @@ class AuthController extends Controller
     }
 
     /**
-     * Register a new user
+     * Register a new user.
+     *
+     * The answer is the same whether or not the email or phone is already
+     * used, so sign-up can't be used to find out who has an account. An
+     * account is only created when both are free, and no token is returned:
+     * the new user signs in to get one.
      */
     public function register(Request $request)
     {
         $fields = $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|string|email|max:255|unique:users',
+            'email' => 'required|string|email|max:255',
             'password' => 'required|string|min:8|confirmed',
             'phone' => 'nullable|string|max:20',
         ]);
 
-        // Normalize phone number if provided
-        $normalizedPhone = null;
-        if (!empty($fields['phone'])) {
-            $normalizedPhone = $this->normalizePhoneNumber($fields['phone']);
-            
-            // Check for unique phone number
-            $existingPhone = User::where('phone', $normalizedPhone)->first();
-            if ($existingPhone) {
-                throw ValidationException::withMessages([
-                    'phone' => ['The phone number has already been taken.'],
+        $normalizedPhone = empty($fields['phone']) ? null : $this->normalizePhoneNumber($fields['phone']);
+
+        // Hash on every path, so a taken email doesn't answer faster.
+        $passwordHash = Hash::make($fields['password']);
+
+        $taken = User::where('email', $fields['email'])
+            ->when($normalizedPhone, fn ($query) => $query->orWhere('phone', $normalizedPhone))
+            ->exists();
+
+        if (!$taken) {
+            try {
+                User::create([
+                    'name' => $fields['name'],
+                    'email' => $fields['email'],
+                    'password' => $passwordHash,
+                    'phone' => $normalizedPhone,
+                    'role' => 'user',
                 ]);
+            } catch (UniqueConstraintViolationException $e) {
+                // Someone registered the same email or phone at the same moment.
             }
         }
 
-        $user = User::create([
-            'name' => $fields['name'],
-            'email' => $fields['email'],
-            'password' => Hash::make($fields['password']),
-            'phone' => $normalizedPhone,
-            'role' => 'user',
-        ]);
-
-        $token = $user->createToken('auth_token')->plainTextToken;
-
         return response()->json([
-            'user' => $user,
-            'token' => $token
+            'message' => self::REGISTERED_MESSAGE,
         ], 201);
     }
 

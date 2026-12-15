@@ -128,7 +128,8 @@ class AccessAndPollingTest extends TestCase
             'password' => 'password123',
             'password_confirmation' => 'password123',
             'role' => 'admin',
-        ])->assertCreated()->assertJsonPath('user.role', 'user');
+        ])->assertCreated();
+        $this->assertDatabaseHas('users', ['email' => 'customer@example.test', 'role' => 'user']);
 
         $fortifyUser = app(CreateNewUser::class)->create([
             'name' => 'Another Customer',
