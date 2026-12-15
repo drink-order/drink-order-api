@@ -145,7 +145,11 @@ return [
 
     'features' => [
         Features::registration(),
-        Features::resetPasswords(),
+        // Off: with 'views' => false there is no password.reset route, so
+        // POST /forgot-password crashed (500) for every real account and
+        // answered "We can't find a user" (422) for unknown emails. It
+        // reset nothing and only showed which emails have accounts.
+        // Features::resetPasswords(),
         // Features::emailVerification(),
         Features::updateProfileInformation(),
         Features::updatePasswords(),
