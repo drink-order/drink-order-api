@@ -33,14 +33,6 @@ class UserInvitation extends Model
     }
 
     /**
-     * Generate a unique invitation token
-     */
-    public static function generateToken(): string
-    {
-        return bin2hex(random_bytes(32)); // 64 characters long
-    }
-
-    /**
      * Get the user associated with this invitation
      */
     public function user()
