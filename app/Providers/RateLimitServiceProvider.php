@@ -73,10 +73,5 @@ class RateLimitServiceProvider extends ServiceProvider
                 Limit::perMinute(120)->by('ip:' . $request->ip()),
             ];
         });
-
-        // General notification operations (less restrictive)
-        RateLimiter::for('notifications', function (Request $request) {
-            return Limit::perMinute(30)->by($request->user()?->id ?: $request->ip());
-        });
     }
 }

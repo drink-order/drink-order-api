@@ -3,8 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
-use App\Models\OrderItem;
-use App\Models\OrderTopping;
 use App\Models\ProductSize;
 use App\Models\Topping;
 use App\Models\User;
