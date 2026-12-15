@@ -29,6 +29,7 @@ class NotificationController extends Controller implements HasMiddleware
      */
     public function index(Request $request): JsonResponse
     {
+        $request->validate(['limit' => 'sometimes|integer|min:1']);
         $user = $request->user();
         
         // Use efficient query builder instead of Eloquent relationships
@@ -40,7 +41,7 @@ class NotificationController extends Controller implements HasMiddleware
         }
         
         // Support for limiting results (useful for polling)
-        $limit = min($request->input('limit', 50), 100); // Cap at 100
+        $limit = min($request->integer('limit', 50), 100); // Cap at 100
         
         // Get notifications with efficient query
         $notifications = $query->orderBy('created_at', 'desc')
@@ -109,10 +110,13 @@ class NotificationController extends Controller implements HasMiddleware
      */
     public function getLatest(Request $request): JsonResponse
     {
+        // Validated outside the try block, so a bad value is a 422 and not a 500
+        $request->validate(['limit' => 'sometimes|integer|min:1']);
+
         try {
             $user = $request->user();
             $since = $request->input('since');
-            $limit = min($request->input('limit', 20), 50); // Cap limit
+            $limit = min($request->integer('limit', 20), 50); // Cap limit
             
             // Build efficient query
             $query = $this->notificationsFor($user)
