@@ -198,14 +198,13 @@ class InvitationController extends Controller
                     ->header('Expires', '0');
 
             } catch (\Exception $e) {
-                // Log the error
+                // No third-party fallback: the URL holds the invitation token,
+                // which must not be sent to another service.
                 Log::error('QR code generation failed: ' . $e->getMessage());
-                
-                // Use a reliable third-party service as fallback
-                $qrCodeUrl = 'https://chart.googleapis.com/chart?cht=qr&chs=300x300&chl=' . urlencode($invitationUrl);
-                
-                // Redirect to the QR code service
-                return redirect()->away($qrCodeUrl);
+
+                return response()->json([
+                    'message' => 'Failed to generate QR code'
+                ], 500);
             }
 
         } catch (\Exception $e) {
