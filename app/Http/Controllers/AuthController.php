@@ -40,31 +40,25 @@ class AuthController extends Controller
         ]);
 
         $user = null;
-        $loginField = null; // Track which field was used for better error messages
 
         // Priority: specific email/phone fields, then identifier field
         if ($request->email) {
             // Email login
             $user = User::where('email', $request->email)->first();
-            $loginField = 'email';
         } elseif ($request->phone) {
             // Phone login - normalize the phone number
-            $originalPhone = $request->phone;
             $normalizedPhone = $this->normalizePhoneNumber($request->phone);
             
             $user = User::where('phone', $normalizedPhone)->first();
-            $loginField = 'phone';
         } elseif ($request->identifier) {
             // Legacy support - check if identifier is email or phone
             $identifier = $request->identifier;
             
             if (filter_var($identifier, FILTER_VALIDATE_EMAIL)) {
                 $user = User::where('email', $identifier)->first();
-                $loginField = 'email';
             } else {
                 $normalizedPhone = $this->normalizePhoneNumber($identifier);
                 $user = User::where('phone', $normalizedPhone)->first();
-                $loginField = 'phone';
             }
         } else {
             throw ValidationException::withMessages([
@@ -72,19 +66,13 @@ class AuthController extends Controller
             ]);
         }
 
-        if (!$user) {
-            // Return appropriate error field based on login method
-            $errorField = $loginField === 'email' ? 'identifier' : 'identifier';
-            throw ValidationException::withMessages([
-                $errorField => ['No account found with these credentials.'],
-            ]);
-        }
+        // Same answer, and a password hash check either way, whether or not
+        // the account exists, so the login form can't be used to find accounts.
+        $passwordMatches = Hash::check($request->password, $user?->password ?? self::dummyPasswordHash());
 
-        if (!Hash::check($request->password, $user->password)) {
-            // Return appropriate error field based on login method
-            $errorField = $loginField === 'email' ? 'identifier' : 'identifier';
+        if (!$user || !$passwordMatches) {
             throw ValidationException::withMessages([
-                $errorField => ['The provided credentials are incorrect.'],
+                'identifier' => ['The provided credentials are incorrect.'],
             ]);
         }
 
@@ -95,6 +83,17 @@ class AuthController extends Controller
             'user' => $user,
             'token' => $token
         ]);
+    }
+
+    /**
+     * A hash to check against when no account matches, so both cases take
+     * about the same time.
+     */
+    private static function dummyPasswordHash(): string
+    {
+        static $hash;
+
+        return $hash ??= Hash::make(Str::random(32));
     }
 
     /**
