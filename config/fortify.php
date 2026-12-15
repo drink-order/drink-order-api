@@ -144,7 +144,9 @@ return [
     */
 
     'features' => [
-        Features::registration(),
+        // Off: the API's own POST /api/register is the only sign-up route.
+        // Fortify's POST /register said whether an email was already taken.
+        // Features::registration(),
         // Off: with 'views' => false there is no password.reset route, so
         // POST /forgot-password crashed (500) for every real account and
         // answered "We can't find a user" (422) for unknown emails. It
