@@ -16,10 +16,15 @@ class DashboardController extends Controller
      */
     public function index(Request $request)
     {
-        // Get date range parameters
-        $period = $request->input('period', 'all');
-        $startDate = $request->input('start_date');
-        $endDate = $request->input('end_date');
+        // Check the date range first, so an unreadable date is a 422 and not a 500
+        $filters = $request->validate([
+            'period' => 'sometimes|in:all,day,week,month,year,custom',
+            'start_date' => 'nullable|date',
+            'end_date' => 'nullable|date',
+        ]);
+        $period = $filters['period'] ?? 'all';
+        $startDate = $filters['start_date'] ?? null;
+        $endDate = $filters['end_date'] ?? null;
 
         // Build base date query
         $dateQuery = $this->buildDateQuery($period, $startDate, $endDate);
