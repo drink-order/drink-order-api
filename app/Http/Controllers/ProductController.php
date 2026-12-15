@@ -181,16 +181,16 @@ class ProductController extends Controller implements HasMiddleware
             }
         }
 
-        // Handle image upload to Supabase
+        // Handle image upload to Supabase. The old image is only deleted once
+        // the new one is uploaded, so a failed upload keeps the current image.
         if ($request->hasFile('image')) {
-            // Delete old image from Supabase if exists
-            if ($product->image_url) {
-                $this->deleteImageFromUrl($product->image_url);
-            }
-            
             $uploadResult = $this->supabaseService->uploadFile($request->file('image'));
             
             if ($uploadResult['success']) {
+                if ($product->image_url) {
+                    $this->deleteImageFromUrl($product->image_url);
+                }
+
                 $validatedData['image_url'] = $uploadResult['url'];
                 Log::info('New image uploaded to Supabase:', $uploadResult);
             } else {
